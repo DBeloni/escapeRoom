@@ -526,9 +526,16 @@ const passagemSecreta = { left: 1075, right: 1125, y: 365 };
 let passagemSecretaAberta = false;
 let musicaTemaEstavaTocandoAntesDaPassagem = false;
 
+function lidarTeclaEscPassagem(event) {
+    if (event.key === "Escape" && passagemSecretaAberta) {
+        fecharPassagemSecreta();
+    }
+}
+
 function abrirPassagemSecreta() {
     const overlay = document.getElementById("puzzleOverlay");
     if (!overlay || passagemSecretaAberta) return;
+
     passagemSecretaAberta = true;
     teclas = {};
     overlay.hidden = false;
@@ -542,7 +549,7 @@ function abrirPassagemSecreta() {
                 <button class="puzzle-close" type="button" data-secret-close aria-label="Sair">×</button>
             </header>
             <div class="puzzle-body">
-                <p class="puzzle-story-note">Dica: O codigo é o numero mais famoso do mundo</p>
+                <p class="puzzle-story-note">Dica: O código é o número mais famoso do mundo</p>
                 <form class="secret-door-form" data-secret-form>
                     <label for="secretDoorCode">INSIRA O CÓDIGO</label>
                     <input id="secretDoorCode" name="code" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••" required>
@@ -552,53 +559,75 @@ function abrirPassagemSecreta() {
             </div>
             <footer class="puzzle-footer"><span>ACESSO EXPERIMENTAL</span><small>Pressione Esc para sair</small></footer>
         </div>`;
-    overlay.querySelector("[data-secret-form]").addEventListener("submit", function (event) {
-        event.preventDefault();
-        const code = overlay.querySelector("#secretDoorCode").value.trim();
-        if (code !== "67") {
-            overlay.querySelector("[data-secret-feedback]").textContent = "Código incorreto. Tente novamente.";
-            return;
+
+    const conectarBotaoFechar = () => {
+        const botaoFechar = overlay.querySelector("[data-secret-close]");
+        if (botaoFechar) {
+            botaoFechar.onclick = fecharPassagemSecreta;
         }
-        // A música ambiente deve parar enquanto o vídeo da pegadinha estiver tocando.
-        musicaTemaEstavaTocandoAntesDaPassagem = !musicaTema.paused;
-        musicaTema.pause();
-        overlay.querySelector(".puzzle-dialog").innerHTML = `
-            <header class="puzzle-header">
-                <div><p class="puzzle-eyebrow">ACESSO CONCEDIDO</p><h2>Passagem secreta desbloqueada</h2></div>
-                <button class="puzzle-close" type="button" data-secret-close aria-label="Sair">×</button>
-            </header>
-            <div class="puzzle-body secret-door-video-wrap">
-                <video class="secret-door-video" src="../assets/never.mp4" autoplay loop playsinline controls></video>
-            </div>
-            <footer class="puzzle-footer"><span>VOCÊ FOI ENGANADO.</span><small>Saia para continuar a exploração</small></footer>`;
-        overlay.querySelector("[data-secret-close]").addEventListener("click", fecharPassagemSecreta);
-        const video = overlay.querySelector("video");
-        video.play().catch(function () {
-            overlay.querySelector(".puzzle-footer span").textContent = "Clique em reproduzir para iniciar o vídeo.";
-        });
-    });
-    overlay.querySelector("[data-secret-close]").addEventListener("click", fecharPassagemSecreta);
+    };
+
+    const formulario = overlay.querySelector("[data-secret-form]");
+    if (formulario) {
+        formulario.onsubmit = function (event) {
+            event.preventDefault();
+            const code = overlay.querySelector("#secretDoorCode").value.trim();
+
+            if (code !== "67") {
+                overlay.querySelector("[data-secret-feedback]").textContent = "Código incorreto. Tente novamente.";
+                return;
+            }
+
+            if (typeof musicaTema !== "undefined" && musicaTema) {
+                musicaTemaEstavaTocandoAntesDaPassagem = !musicaTema.paused;
+                musicaTema.pause();
+            }
+
+            overlay.querySelector(".puzzle-dialog").innerHTML = `
+                <header class="puzzle-header">
+                    <div><p class="puzzle-eyebrow">ACESSO CONCEDIDO</p><h2>Passagem secreta desbloqueada</h2></div>
+                    <button class="puzzle-close" type="button" data-secret-close aria-label="Sair">×</button>
+                </header>
+                <div class="puzzle-body secret-door-video-wrap">
+                    <video class="secret-door-video" src="../assets/never.mp4" autoplay loop playsinline controls></video>
+                </div>
+                <footer class="puzzle-footer"><span>VOCÊ FOI ENGANADO.</span><small>Saia para continuar a exploração</small></footer>`;
+
+            conectarBotaoFechar();
+
+            const video = overlay.querySelector("video");
+            video?.play().catch(function () {
+                overlay.querySelector(".puzzle-footer span").textContent = "Clique em reproduzir para iniciar o vídeo.";
+            });
+        };
+    }
+
+    conectarBotaoFechar();
+    document.addEventListener("keydown", lidarTeclaEscPassagem);
     overlay.querySelector("#secretDoorCode")?.focus();
 }
 
 function fecharPassagemSecreta() {
     const overlay = document.getElementById("puzzleOverlay");
     const video = overlay?.querySelector("video");
+
     if (video) {
         video.pause();
         video.removeAttribute("src");
         video.load();
     }
+
     if (overlay) {
         overlay.hidden = true;
         overlay.innerHTML = "";
     }
+
     passagemSecretaAberta = false;
     teclas = {};
-    // Retoma a trilha somente se ela estava tocando antes de abrir o vídeo.
-    if (musicaTemaEstavaTocandoAntesDaPassagem) {
+    document.removeEventListener("keydown", lidarTeclaEscPassagem);
+
+    if (musicaTemaEstavaTocandoAntesDaPassagem && typeof musicaTema !== "undefined" && musicaTema) {
         musicaTema.play().catch(function () {
-            // O navegador pode exigir uma nova interação para liberar o áudio.
         });
     }
     musicaTemaEstavaTocandoAntesDaPassagem = false;
@@ -606,10 +635,12 @@ function fecharPassagemSecreta() {
 
 function verificarPassagemSecreta(x, y, novoY) {
     if (cenarioAtual !== "cidade" || novoY >= y) return false;
-    const hitbox = obterHitboxJogador(x, y);
-    return hitbox.direita >= passagemSecreta.left &&
-        hitbox.x <= passagemSecreta.right &&
-        y >= passagemSecreta.y - 18 && novoY <= passagemSecreta.y + 18;
+
+    const hitbox = obterHitboxJogador(x, novoY);
+    const dentroHorizontal = hitbox.direita >= passagemSecreta.left && hitbox.x <= passagemSecreta.right;
+    const cruzouPorta = y >= passagemSecreta.y - 6 && novoY <= passagemSecreta.y + 18;
+
+    return dentroHorizontal && cruzouPorta;
 }
 
 // Cada porta da Zona Costeira tem seu próprio mapa interno. As imagens são
